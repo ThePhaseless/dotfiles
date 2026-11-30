@@ -36,6 +36,8 @@ const given = () => [
   a.answers ? `The user's answers to earlier questions. They are settled decisions:\n${text(a.answers)}` : '',
 ].filter(Boolean).join('\n\n')
 const QUESTIONS_RULE = 'Put in `questions` only decisions that the request, the code and sound defaults cannot settle; for each, say what in the plan depends on the answer and suggest a default. Leave `questions` empty for everything else.'
+const SAFE_RUN = 'Run only commands whose effects stay local and disposable: reading files, tests, builds, and scratch files in a temp directory outside the repository. Never run one that writes to shared data or calls external services, and never deploy, push, install, migrate or apply.'
+const REPRO = 'When the request fixes a bug, reproduce it before you plan the fix: run a command that shows the wrong output, or a scratch test in a temp directory outside the repository that fails. Put the exact command or test code and the output you saw at the start of Steps, before the fix steps. Where the repository has tests, the first step adds that failing test to the repository, and the unit that fixes the bug lists the test file in its files. When you cannot reproduce the bug, write what you ran and what you saw, and add a question asking how to reproduce it. ' + SAFE_RUN + ' When reproducing needs such a command, do not run it: write the command you would run and what it should show, and add a question asking how to reproduce the bug safely.'
 
 const planPrompt = (plan, issues) => [
   STAGE('Plan'),
@@ -56,6 +58,7 @@ const planPrompt = (plan, issues) => [
    When two units share a file, the later one depends on the earlier one. Items that share no file and need nothing from each other stay in separate units so they run at once.
 
 Write every assumption you make into the plan. The plan is done when an implementer could carry out each unit from the plan text alone.`,
+  REPRO,
   QUESTIONS_RULE,
 ].filter(Boolean).join('\n\n')
 
@@ -70,6 +73,7 @@ const reviewPrompt = (plan, issues) => [
 - Every file it names exists or is created by the plan, and every place the change must reach (callers, tests, fixtures, config, exports) is listed.
 - The steps run in an order that works, and the verification proves the change.
 - Units: each unit's files cover every file it edits, including manifests, lockfiles, generated files and migrations; paths are repo-relative files or directories, written out in full; units that share a file depend on each other, the later on the earlier; dependsOn names earlier units only; independent items sit in separate units.
+- When the request fixes a bug: Steps open with a reproduction the planner observed (a failing test, or a command and its wrong output) before the fix steps. Run it yourself, with any test code in a temp directory outside the repository, and confirm it shows the bug. ${SAFE_RUN} A missing reproduction, or one that does not show the bug, is a major. A plan whose reproduction needs a command outside these limits passes when it gives that command and what it should show.
 
 Report each problem in \`issues\` with a severity and a concrete fix:
 - blocker: the plan would fail or break something.

@@ -94,7 +94,9 @@ const PLAN = 'PLAN-MARKER-7f3a: add a() and b().\n## Units\n- U1: a.py\n- U2: b.
 const REPO = '/repo'
 const Q = [{ question: 'Which default?', why: 'step 2 depends on it' }]
 const issue = (severity, tag) => ({ severity, issue: `ISSUE-${tag}`, fix: `FIX-${tag}` })
-const finding = (severity, tag, extra = {}) => ({ severity, file: 'a.py', line: 1, title: `TITLE-${tag}`, detail: `DETAIL-${tag}`, ...extra })
+const finding = (severity, tag, extra = {}) => ({ severity, file: 'a.py', line: 1, title: `TITLE-${tag}`, detail: `DETAIL-${tag}`,
+  failureScenario: `FS-${tag}`, evidence: `EV-${tag}`, ...extra })
+const refute = reason => ({ verdict: 'refuted', reason, evidence: '', failureScenario: '' })
 const unit = (id, files, dependsOn = []) => ({ id, goal: `GOAL-${id}`, files, dependsOn })
 const done = files => ({ status: 'done', filesChanged: files, summary: 'ok' })
 // The fixer answers every finding id of this round that its prompt names (R<round>P<n> / R<round>B<n>).
@@ -113,6 +115,7 @@ const B = (over = {}, units = [unit('U1', ['a.py']), unit('U2', ['b.py'])]) => (
   'snapshot:1': { tree: T1, changedFiles: units.flatMap(u => u.files) },
   'review:plan:*': { findings: [] },
   'review:blind:*': { findings: [] },
+  'verify:*': { verdict: 'confirmed', reason: 'REASON-ok', evidence: 'a.py:1 shows it', failureScenario: 'FS-confirmed' },
   ...over,
 })
 
@@ -224,6 +227,16 @@ const SCENARIOS = [
   { name: 'A: reviewer throws -> agent-failed', script: 'A', args: { request: 'R', repo: REPO },
     answers: { 'plan:1': { plan: 'P1', questions: [] }, 'plan-review:1': new Error('stalled') },
     check: ctx => { status(ctx, 'agent-failed'); ok(ctx.result.plan === 'P1', 'plan not returned') } },
+  { name: 'A: planner and reviewer prompts carry the bug reproduction rule', script: 'A', args: { request: 'R', repo: REPO },
+    answers: { 'plan:1': { plan: 'P1', questions: [] }, 'plan-review:1': { issues: [], questions: [] } },
+    check: ctx => {
+      status(ctx, 'ready')
+      contains(ctx, 'plan:1', 'reproduce it before you plan the fix')
+      contains(ctx, 'plan-review:1', 'Steps open with a reproduction')
+      for (const l of ['plan:1', 'plan-review:1']) contains(ctx, l, 'never deploy, push, install, migrate or apply')
+      contains(ctx, 'plan:1', 'add a question asking how to reproduce the bug safely')
+      lacks(ctx, 'plan-review:1', 'add a question asking how to reproduce the bug safely')
+    } },
 
   // Workflow B: args
   { name: 'B: no repo -> no-args', script: 'B', args: { plan: PLAN }, answers: {},
@@ -523,6 +536,113 @@ const SCENARIOS = [
   { name: 'B: fixer is told to leave other files alone', script: 'B', args: bArgs,
     answers: B({ 'review:plan:1': { findings: [finding('minor', 'K')] }, 'fix:1': fixAll('fixed') }),
     check: ctx => { status(ctx, 'done'); contains(ctx, 'fix:1', 'Never revert, delete or rewrite any other file'); contains(ctx, 'fix:1', '- b.py') } },
+  // Workflow B: verify step
+  { name: 'B: refuted major alone -> done, no fix, settled as refuted', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] }, 'verify:R1P1': refute('REASON-R') }),
+    check: ctx => {
+      status(ctx, 'done')
+      ok(!count(ctx, /^fix:/) && !has(ctx, 'snapshot:2'), 'fixer or snapshot ran after a refuted-only round')
+      const s = (ctx.result.settled || []).find(f => f.id === 'R1P1')
+      ok(s && s.status === 'refuted' && s.note === 'REASON-R', `settled R1P1 ${JSON.stringify(s)}`)
+      ok(ids(ctx.result.rounds[0].findings).includes('R1P1'), 'rounds[0].findings lacks R1P1')
+      ok(!(ctx.result.open || []).length, 'open not empty')
+      ok(ctx.logs.some(l => l.includes('R1P1')), 'refutation not logged')
+    } },
+  { name: 'B: confirmed major + refuted major -> fixer gets the confirmed one only; round 2 sees the refuted as settled', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] }, 'review:blind:1': { findings: [finding('major', 'B')] },
+      'verify:R1B1': refute('REASON-B'), 'fix:*': fixAll('fixed'), 'snapshot:2': snap(T2) }),
+    check: ctx => {
+      status(ctx, 'done')
+      contains(ctx, 'fix:1', 'TITLE-P'); lacks(ctx, 'fix:1', 'R1B1'); lacks(ctx, 'fix:1', 'TITLE-B')
+      for (const l of ['review:plan:2', 'review:blind:2']) { contains(ctx, l, 'R1B1'); contains(ctx, l, '"status": "refuted"') }
+      contains(ctx, 'review:blind:2', 'REASON-B')
+      // settled and the fixer get only verdict and reason; the run log keeps the whole verdict
+      const s = ctx.result.settled.find(f => f.id === 'R1P1'), r = ctx.result.rounds[0].findings.find(f => f.id === 'R1P1')
+      ok(s && JSON.stringify(Object.keys(s.verifier)) === '["verdict","reason"]', `settled R1P1 verifier ${JSON.stringify(s && s.verifier)}`)
+      ok(r && r.verifier.evidence === 'a.py:1 shows it', 'run log lost the verifier evidence')
+      for (const l of ['fix:1', 'review:plan:2']) { lacks(ctx, l, 'a.py:1 shows it'); lacks(ctx, l, 'FS-confirmed') }
+    } },
+  { name: 'B: refuted major + minor -> fixer gets the minor only, no re-review', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] }, 'review:blind:1': { findings: [finding('minor', 'm')] },
+      'verify:R1P1': refute('REASON-R'), 'fix:1': fixAll('fixed') }),
+    check: ctx => {
+      status(ctx, 'done')
+      contains(ctx, 'fix:1', 'R1B1'); lacks(ctx, 'fix:1', 'R1P1')
+      ok(!has(ctx, 'snapshot:2') && !count(ctx, /^review:.*:2$/), 're-reviewed after a minors-only fix')
+    } },
+  { name: 'B: minor findings are never verified', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('minor', 'a')] }, 'review:blind:1': { findings: [finding('minor', 'b')] }, 'fix:1': fixAll('fixed') }),
+    check: ctx => { status(ctx, 'done'); ok(!count(ctx, /^verify:/), 'a minor finding was verified') } },
+  { name: 'B: major without a failure scenario -> downgraded to minor, not verified, no re-review', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'D', { failureScenario: '  ' })] }, 'fix:1': fixAll('fixed') }),
+    check: ctx => {
+      status(ctx, 'done')
+      ok(!count(ctx, /^verify:/), 'a downgraded finding was verified')
+      ok(has(ctx, 'fix:1') && !has(ctx, 'snapshot:2') && !count(ctx, /^review:.*:2$/), 'not fixed as a minor')
+      const s = (ctx.result.settled || []).find(f => f.id === 'R1P1')
+      ok(s && s.severity === 'minor' && s.reportedSeverity === 'major', `settled R1P1 ${JSON.stringify(s)}`)
+      ok(ctx.logs.some(l => l.includes('downgraded') && l.includes('R1P1')), 'downgrade not logged')
+    } },
+  { name: 'B: "confirmed" without file:line evidence counts as refuted', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] },
+      'verify:R1P1': { verdict: 'confirmed', reason: 'r', evidence: 'looks wrong', failureScenario: 'FS-v' } }),
+    check: ctx => {
+      status(ctx, 'done')
+      ok(!count(ctx, /^fix:/), 'fixer was called')
+      const s = (ctx.result.settled || []).find(f => f.id === 'R1P1')
+      ok(s && s.status === 'refuted' && s.note === 'confirmed without file:line evidence or a failure scenario', `settled R1P1 ${JSON.stringify(s)}`)
+    } },
+  ...[['returns null', null], ['throws', new Error('verifier-died')]].map(([how, v]) => ({
+    name: `B: verifier ${how} -> finding stays, marked unverified, reaches the fixer`, script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] }, 'verify:R1P1': v, 'fix:*': fixAll('fixed'), 'snapshot:2': snap(T2) }),
+    check: ctx => {
+      status(ctx, 'done')
+      contains(ctx, 'fix:1', 'TITLE-P'); contains(ctx, 'fix:1', 'unverified')
+      ok(ctx.logs.some(l => l.includes('verify:R1P1')), 'missing verdict not logged under its label')
+      const r = ctx.result.rounds[0].findings.find(f => f.id === 'R1P1'), s = ctx.result.settled.find(f => f.id === 'R1P1')
+      ok(r && r.unverified === true && s && s.unverified === true, 'unverified flag missing')
+    } })),
+  { name: 'B: verifiers run at once', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P')] }, 'review:blind:1': { findings: [finding('major', 'B')] },
+      'fix:*': fixAll('fixed'), 'snapshot:2': snap(T2) }),
+    check: ctx => {
+      status(ctx, 'done')
+      const p = call(ctx, 'verify:R1P1'), b = call(ctx, 'verify:R1B1')
+      ok(p && b && p.start < b.end && b.start < p.end, 'verifiers ran one after another')
+    } },
+  { name: 'B: finding refuted in rounds 1-3 never escalates', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:*': { findings: [finding('major', 'X')] },
+      'review:blind:*': (p, o) => ({ findings: o.label.endsWith(':4') ? [] : [finding('major', o.label)] }),
+      'verify:*': (p, o) => /P\d+$/.test(o.label) ? refute('REASON-X') : { verdict: 'confirmed', reason: 'ok', evidence: 'a.py:1', failureScenario: 'FS' },
+      'fix:*': fixAll('fixed'), 'snapshot:*': (p, o) => snap(T(o.label.split(':')[1])) }),
+    check: ctx => {
+      status(ctx, 'done')
+      ok(ctx.result.note !== 'finding keeps returning', 'escalated as returning')
+      ok(count(ctx, /^fix:/) === 3, `${count(ctx, /^fix:/)} fix calls, want 3`)
+      for (const c of ctx.calls.filter(c => c.label.startsWith('fix:'))) ok(!c.prompt.includes('TITLE-X'), `${c.label} got the refuted finding`)
+      // a plan-check verifier saw the plan, so its reason stays out of the blind review
+      lacks(ctx, 'review:blind:2', 'REASON-X'); contains(ctx, 'review:plan:2', 'REASON-X')
+    } },
+  { name: 'B: verifier prompt carries the finding only; plan only for plan-check findings', script: 'B', args: bArgs,
+    answers: B({ 'review:plan:1': { findings: [finding('major', 'P', { regressionOf: 'R0P9' })] }, 'review:blind:1': { findings: [finding('major', 'B')] },
+      'fix:*': fixAll('fixed'), 'snapshot:2': snap(T2) }),
+    check: ctx => {
+      status(ctx, 'done')
+      for (const s of ['TITLE-P', 'DETAIL-P', 'FS-P', 'EV-P', 'PLAN-MARKER-7f3a', 'departs from the plan', 'rerun that check']) contains(ctx, 'verify:R1P1', s)
+      for (const s of ['TITLE-B', 'temp directory outside the repository', 'trace the failure']) contains(ctx, 'verify:R1B1', s)
+      for (const s of ['PLAN-MARKER-7f3a', 'departs from the plan', 'TITLE-P']) lacks(ctx, 'verify:R1B1', s)
+      for (const l of ['verify:R1P1', 'verify:R1B1']) for (const s of ['"severity"', 'regressionOf']) lacks(ctx, l, s)
+      for (const l of ['verify:R1P1', 'verify:R1B1']) contains(ctx, l, 'never deploy, push, install, migrate or apply')
+    } },
+  { name: 'B: reviewer and implementer prompts carry the evidence, do-not-flag and failing-test rules', script: 'B', args: bArgs, answers: B(),
+    check: ctx => {
+      status(ctx, 'done')
+      for (const s of ['Do not flag', 'declares or supports']) contains(ctx, 'review:blind:1', s)
+      for (const s of ['each OS, shell and runtime version', 'names the plan step']) lacks(ctx, 'review:blind:1', s)
+      for (const s of ['Do not flag', 'failureScenario', 'names the plan step']) contains(ctx, 'review:plan:1', s)
+      for (const l of ['review:plan:1', 'review:blind:1']) contains(ctx, l, 'never deploy, push, install, migrate or apply')
+      contains(ctx, 'implement:U1', 'write the failing test')
+    } },
   { name: 'B: every prompt opens with its stage line', script: 'B', args: bArgs,
     answers: B({ 'review:plan:1': { findings: [finding('major', 'S')] }, 'fix:1': fixAll('fixed'), 'snapshot:2': snap(T2) }),
     check: ctx => {

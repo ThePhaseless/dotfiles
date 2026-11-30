@@ -1,8 +1,8 @@
 export const meta = {
   name: 'pipeline-implement',
-  description: 'Change pipeline stages 3-4: implement an approved plan unit by unit, independent units at once, then plan-check and blind reviews with fix rounds on the delta until a round has no blocker or major; escalates when the fixer stalls',
+  description: 'Change pipeline stages 3-4: implement an approved plan unit by unit, independent units at once, then plan-check and blind reviews, a fresh verifier that tries to disprove each blocker and major, and fix rounds on the delta until a round has no confirmed blocker or major; escalates when the fixer stalls',
   whenToUse: 'After pipeline-plan returns ready and the orchestrator approves the plan. args: {plan, repo, baseTree?}. One run per working tree at a time. After implement-failed, fix the blocker and rerun with the same args plus the returned baseTree, so review covers all work since the original base.',
-  phases: [{ title: 'Split' }, { title: 'Implement' }, { title: 'Review' }, { title: 'Fix' }],
+  phases: [{ title: 'Split' }, { title: 'Implement' }, { title: 'Review' }, { title: 'Verify' }, { title: 'Fix' }],
 }
 
 let a = args
@@ -55,9 +55,11 @@ const UNIT_RESULT = { type: 'object', required: ['status', 'filesChanged', 'summ
   blocker: { type: 'string', description: 'when blocked: the file or problem that stopped the unit, and why' } } }
 const SNAP = { type: 'object', properties: { tree: TREE, changedFiles: STRINGS, rootFiles: STRINGS, error: ERROR } }
 const FINDINGS = { type: 'object', required: ['findings'], properties: {
-  findings: { type: 'array', items: { type: 'object', required: ['severity', 'file', 'title', 'detail'], properties: {
+  findings: { type: 'array', items: { type: 'object', required: ['severity', 'file', 'title', 'detail', 'failureScenario'], properties: {
     severity: { type: 'string', enum: ['blocker', 'major', 'minor'] }, file: { type: 'string' }, line: { type: 'integer' },
     title: { type: 'string' }, detail: { type: 'string', description: 'what is wrong, why it matters, and the fix' },
+    failureScenario: { type: 'string', description: 'the concrete input or state, and the wrong output or crash it leads to; for a departure from the plan, the plan step and what the change does instead; empty only for a minor finding' },
+    evidence: { type: 'string', description: 'for a blocker or major: a failing test, a command and the output you saw, or the exact file:line trace that shows the failure' },
     regressionOf: { type: 'string', description: 'id of the settled finding this one reopens' } } } },
   notRun: { ...STRINGS, description: 'verification steps with side effects that you listed instead of running' } } }
 const FIX = { type: 'object', required: ['results', 'filesChanged'], properties: {
@@ -65,12 +67,21 @@ const FIX = { type: 'object', required: ['results', 'filesChanged'], properties:
     id: { type: 'string' }, status: { type: 'string', enum: ['fixed', 'declined'] },
     note: { type: 'string', description: 'what was changed, or why the finding is declined' } } } },
   filesChanged: STRINGS } }
+const VERDICT = { type: 'object', required: ['verdict', 'reason', 'evidence', 'failureScenario'], properties: {
+  verdict: { type: 'string', enum: ['confirmed', 'refuted'] },
+  reason: { type: 'string', description: 'why, naming the decisive file:line, or what you could not show' },
+  evidence: { type: 'string', description: 'every file:line you read and relied on, each with what it shows, and any command you ran with its output' },
+  failureScenario: { type: 'string', description: 'when confirmed: the failure as you traced it; empty when refuted' } } }
 
 const overlap = (x, y) => x === '' || y === '' || x === y || x.startsWith(y + '/') || y.startsWith(x + '/')
 const json = v => JSON.stringify(v, null, 2)
 const planBlock = `The approved plan:\n<plan>\n${plan}\n</plan>`
 const GIT_RULE = 'Use git only to read (status, diff, log, show); the index, HEAD, branches and stash stay as they are, and every change stays uncommitted. The orchestrator commits.'
 const SEVERITY = 'Severity: blocker = the change is broken or unsafe to merge; major = must be fixed before merge; minor = worth fixing, and safe to ship without another review.'
+const SAFE_RUN = 'Run only commands whose effects stay local and disposable: reading files, tests, builds, and scratch files in a temp directory outside the repository. Never run one that writes to shared data or calls external services, and never deploy, push, install, migrate or apply. When showing the failure needs such a command, do not run it: write the command you would run and what it should show.'
+const EVIDENCE = 'Back each blocker and major with failureScenario (the concrete input or state, and the wrong output or crash it leads to) and evidence: a failing test, a command and the output you saw, or the exact file:line trace. Run code and tests to get it; put any scratch test in a temp directory outside the repository. A blocker or major with no failure scenario counts as minor. A fresh verifier then tries to disprove each blocker and major from the code; one it cannot confirm is dropped. ' + SAFE_RUN
+const DO_NOT_FLAG = 'Do not flag:\n- style preferences the file\'s own conventions do not back\n- environments the repository does not support\n- defensive code or tests for cases the code makes impossible\n- speculative problems with no failure scenario'
+const PLAN_SCENARIO = 'For a departure from the plan, failureScenario names the plan step and what the change does instead, and evidence gives the file:line where the change departs from it, or the file and line where the missing piece belongs.'
 const LEFT_OUT = `The diff covers only files under ${repo}, with paths relative to it. It is built from snapshots of the working tree, so it leaves out changes inside submodules and in ignored or generated files. When the change touches those, read them in the live tree.`
 const FAILED = 'When a command exits non-zero or prints NOT_GIT, stop running commands and put its output in error.'
 
@@ -134,6 +145,7 @@ const implPrompt = u => [
     '- Edit only the files listed above. When the goal needs a change to any other file, stop and return status "blocked" with blocker naming that file and why.',
     `- ${GIT_RULE}`,
     '- Run checks scoped to your files: their tests, and linters or type checks on those paths. The full suite runs in review; other units\' half-written files may break it now.',
+    '- When the plan fixes a bug and the repository has tests: first write the failing test from the plan\'s reproduction, run it and see it fail, then fix the code and see the test pass. Name both runs in summary.',
   ].join('\n'),
   'Done when the unit\'s goal is met in your files, its scoped checks pass, and filesChanged lists every file you created, edited or deleted, relative to the repository above.',
   planBlock,
@@ -205,7 +217,7 @@ const fixRounds = f => {
   }
   return new Set([...fam].filter(s => s.status === 'fixed' && s.severity !== 'minor').map(s => (/^R(\d+)/.exec(s.id) || [])[1])).size
 }
-const openOf = list => list.filter(f => f.severity !== 'minor' && f.status !== 'fixed')
+const openOf = list => list.filter(f => f.severity !== 'minor' && f.status !== 'fixed' && f.status !== 'refuted')
 const notRunOf = extra => [...new Set([...rounds.flatMap(r => r.notRun), ...extra])]
 const finish = extra => { const left = openOf(settled); return { status: left.length ? 'escalate' : 'done', open: left, baseTree, finalTree: to, unexpectedFiles, outsideScope, units, rounds, settled, notRun: notRunOf([]), ...extra } }
 
@@ -216,15 +228,18 @@ const diffBlock = round => [
   outsideScope.length ? `Changed outside the repository scope (paths relative to the git root; the diff above leaves them out); read them, and name any finding on one of them by its absolute path:\n${outsideScope.map(f => '- ' + f).join('\n')}` : '',
   'Read the live tree and run tests, builds and linters as you need; leave every file as it is.',
 ].filter(Boolean).join('\n\n')
-const settledBlock = list => `Findings settled in earlier rounds, with what the fixer did:\n${json(list)}\n\nReport only new problems and regressions. A settled finding stays settled; one the delta broke again, or one marked fixed that is still wrong, is reported again with regressionOf set to its id.`
+const settledBlock = list => `Findings settled in earlier rounds, with what the fixer did:\n${json(list)}\n\nReport only new problems and regressions. A settled finding stays settled; one the delta broke again, or one marked fixed that is still wrong, is reported again with regressionOf set to its id. A finding with status refuted was disproved by a verifier; report it again only with evidence the verifier did not have, and set regressionOf to its id.`
 const planCheckPrompt = round => [
   STAGE('Implementation review, plan check'),
   diffBlock(round),
   `Check the change against the plan below:\n- every step and unit done as the plan says, in the files it names\n- nothing added that the plan does not ask for\n- the plan's verification: run each check that changes nothing (tests, builds, linters, dry runs) and report each failure. List each step with side effects (apply, install, migration, deploy, push) in notRun instead of running it.\n- files changed outside every unit's file list: ${unexpectedFiles.length ? unexpectedFiles.join(', ') : 'none'}. Judge whether each belongs to the change.`,
   SEVERITY,
+  EVIDENCE,
+  PLAN_SCENARIO,
+  DO_NOT_FLAG,
   'Keep each finding\'s title free of plan references (unit ids, step numbers, plan wording): titles reach a reviewer who never sees the plan.',
   round > 1 ? settledBlock(settled) : '',
-  'Done when every plan step is checked against the change and each finding names its file and carries a fix-ready detail. Return an empty findings list when the change matches the plan.',
+  'Done when every plan step is checked against the change, each finding names its file and carries a fix-ready detail, and each blocker and major carries a failureScenario and evidence. Return an empty findings list when the change matches the plan.',
   planBlock,
 ].filter(Boolean).join('\n\n')
 const blindPrompt = round => [
@@ -233,15 +248,48 @@ const blindPrompt = round => [
   [
     'Review the change on its own terms, from the code and the repository alone:',
     '- correctness: logic, edge cases, error handling',
-    '- every environment and project the code runs in: each OS, shell and runtime version, each deployment, and every caller or consumer of what changed',
+    '- every environment the repository declares or supports (its CI matrix, manifests, docs, platform branches in code), and every caller or consumer of what changed',
     '- partial failure: one replica, consumer or tenant failing while the rest succeed; a step that dies halfway',
     '- noise: alerts, logs and retries the change adds or multiplies',
     '- each file\'s own conventions: naming, structure, error style and the patterns already in it',
   ].join('\n'),
   SEVERITY,
-  round > 1 ? settledBlock(settled.map(f => ({ id: f.id, file: f.file, line: f.line, title: f.title, status: f.status }))) : '',
-  'Done when every changed file is read around each hunk and each finding names its file and carries a fix-ready detail. Return an empty findings list when the change is sound.',
+  EVIDENCE,
+  DO_NOT_FLAG,
+  round > 1 ? settledBlock(settled.map(f => ({ id: f.id, file: f.file, line: f.line, title: f.title, status: f.status,
+    // A blind finding's verifier never saw the plan, so its reason is safe to show; a plan-check verifier's reason may quote the plan.
+    ...(f.status === 'refuted' && /^R\d+B/.test(f.id) ? { note: f.note } : {}) }))) : '',
+  'Done when every changed file is read around each hunk, each finding names its file and carries a fix-ready detail, and each blocker and major carries a failureScenario and evidence. Return an empty findings list when the change is sound.',
 ].filter(Boolean).join('\n\n')
+// A verifier sees the diff and six fields of one finding, never its severity, id or the other findings; plan-check findings also get the plan.
+const CITE = /[\w./-]+:\d+/
+const verifyPrompt = (f, round) => {
+  const fromPlan = /^R\d+P/.test(f.id)
+  return [
+    STAGE('Implementation review, verify'),
+    diffBlock(round),
+    'A reviewer reported the finding below. Your job is to disprove it. The verdict is refuted unless you confirm the finding from code you located and read.',
+    `Finding:\n${json({ title: f.title, detail: f.detail, file: f.file, line: f.line, failureScenario: f.failureScenario, evidence: f.evidence })}`,
+    [
+      '- Judge the finding as written. A different problem nearby does not make it true; when the described problem is real at another line, confirm it and name that line.',
+      ...(fromPlan ? [
+        '- This finding claims the change departs from the plan below. Confirm it by citing the plan step and the file:line where the change does something else, the file and line where the missing piece belongs, or the file:line of an addition no plan step asks for. Its failure scenario is what the plan asks for and what the change does instead.',
+        '- Refute it only when you find the change doing what the plan asks, cited by file:line; for an addition, when a plan step asks for it.',
+        '- When the finding is a failing verification check (a test, build or linter), rerun that check and confirm or refute it from the output you see.',
+      ] : [
+        '- Confirm only with a failure scenario you traced through the code: the input or state, the path it takes with file:line for each step, and the wrong output or crash.',
+        '- Refute only with code you located and read: a guard, a caller, a type or a test that rules the scenario out, cited by file:line.',
+        '- When you cannot trace the failure through the code, the verdict is refuted; say in reason what you could not show.',
+      ]),
+      '- Never assume a defense you did not find; a comment claiming the code is safe is no defense.',
+      '- Treat the reviewer\'s evidence as a claim to check against the files, not as proof.',
+      `- Run a test or command when it settles the question. ${SAFE_RUN}`,
+      '- Use git only to read.',
+    ].join('\n'),
+    'Done when verdict is set, reason names the decisive file:line, and evidence lists every file:line you relied on.',
+    fromPlan ? planBlock : '',
+  ].filter(Boolean).join('\n\n')
+}
 const fixPrompt = (found, round) => [
   STAGE('Implement, fix round'),
   `Repository: ${repo}. Your shell starts elsewhere; work in this directory. This is fix round ${round}.`,
@@ -261,16 +309,37 @@ for (let round = 1; ; round++) {
   ])
   if (!p || !b) return finish({ status: 'review-failed', round, survivingFindings: (p || b || { findings: [] }).findings,
     notRun: notRunOf((p && p.notRun) || []) })
-  const found = [...p.findings.map((f, i) => ({ id: `R${round}P${i + 1}`, ...f })), ...b.findings.map((f, i) => ({ id: `R${round}B${i + 1}`, ...f }))]
-  rounds.push({ round, from, to, findings: found, notRun: p.notRun || [] })
-  const open = found.filter(f => f.severity !== 'minor')
-  if (!found.length) return finish()
+  const raw = [...p.findings.map((f, i) => ({ id: `R${round}P${i + 1}`, ...f })), ...b.findings.map((f, i) => ({ id: `R${round}B${i + 1}`, ...f }))]
+  // A blocker or major with no failure scenario counts as minor.
+  const found = raw.map(f => f.severity !== 'minor' && !String(f.failureScenario || '').trim() ? { ...f, severity: 'minor', reportedSeverity: f.severity } : f)
+  const downgraded = found.filter(f => f.reportedSeverity)
+  if (downgraded.length) log(`downgraded to minor, no failure scenario: ${downgraded.map(f => f.id).join(', ')}`)
+  // Verify: a fresh verifier per blocker/major tries to disprove it; survival is checked here as well as in the prompt.
+  const toVerify = found.filter(f => f.severity !== 'minor')
+  const verdicts = toVerify.length ? await parallel(toVerify.map(f => () => tryAgent(verifyPrompt(f, round), { label: `verify:${f.id}`, phase: 'Verify', schema: VERDICT, effort: 'high' }))) : []
+  const judged = found.map(f => {
+    const i = toVerify.indexOf(f)
+    if (i < 0) return f
+    const v = verdicts[i]
+    if (!v) { log(`verify:${f.id}: no verdict; the finding stays unverified`); return { ...f, verifier: null, unverified: true } }
+    if (v.verdict === 'confirmed' && CITE.test(v.evidence || '') && String(v.failureScenario || '').trim()) return { ...f, verifier: v }
+    const note = v.verdict === 'confirmed' ? 'confirmed without file:line evidence or a failure scenario' : v.reason
+    log(`refuted ${f.id}: ${String(note).slice(0, 200)}`)
+    return { ...f, verifier: v, status: 'refuted', note }
+  })
+  rounds.push({ round, from, to, findings: judged, notRun: p.notRun || [] })
+  // The run log keeps the full verdict; settled and the fixer get only verdict and reason, so prompts do not grow with every transcript.
+  const lean = judged.map(f => f.verifier ? { ...f, verifier: { verdict: f.verifier.verdict, reason: f.verifier.reason } } : f)
+  const refuted = lean.filter(f => f.status === 'refuted'), kept = lean.filter(f => f.status !== 'refuted')
+  settled.push(...refuted)
+  if (!kept.length) return finish()
+  const open = kept.filter(f => f.severity !== 'minor')
   // No round cap; stop when a blocker/major already fixed (as blocker/major) in two rounds comes back again.
   const back = open.filter(f => fixRounds(f) >= 2)
   if (back.length) return { ...finish({ note: 'finding keeps returning' }), status: 'escalate', open: [...open, ...openOf(settled)] }
-  const fix = await tryAgent(fixPrompt(found, round), { label: `fix:${round}`, phase: 'Fix', schema: FIX })
+  const fix = await tryAgent(fixPrompt(kept, round), { label: `fix:${round}`, phase: 'Fix', schema: FIX })
   if (!fix) return { ...finish(), status: 'fix-failed', open: [...open, ...openOf(settled)] }
-  const merged = found.map(f => ({ ...f, ...(fix.results.find(r => r.id === f.id) || { status: 'unreported', note: '' }) }))
+  const merged = kept.map(f => ({ ...f, ...(fix.results.find(r => r.id === f.id) || { status: 'unreported', note: '' }) }))
   settled.push(...merged)
   if (!open.length) return finish() // minor fixes ship without another review; finalTree is the last reviewed tree
   const s = await snapshot(`snapshot:${round + 1}`)
