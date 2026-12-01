@@ -1,4 +1,13 @@
-{
+{{- /* chezmoi:modify-template */ -}}
+{{- /*
+Claude Code rewrites ~/.claude/settings.json in its own settings-schema key
+order. The live file is kept byte for byte when it holds the same JSON as
+below in any key order or formatting; otherwise this JSON is written. To save
+a change made in Claude, replace the JSON between the backticks with the
+contents of ~/.claude/settings.json. The JSON must not contain a backtick:
+write \u0060 instead.
+*/ -}}
+{{- $repo := `{
   "env": {
     "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
     "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
@@ -137,3 +146,9 @@
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true
 }
+` -}}
+{{- if index (jq "(.[0] | try fromjson catch null) == (.[1] | fromjson)" (list .chezmoi.stdin $repo)) 0 -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $repo -}}
+{{- end -}}

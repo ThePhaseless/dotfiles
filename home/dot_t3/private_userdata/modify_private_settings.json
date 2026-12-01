@@ -1,0 +1,55 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- /*
+T3 Code rewrites ~/.t3/userdata/settings.json on every settings change in
+its UI, in its own key order. The live file is kept byte for byte when it
+holds the same JSON as below in any key order; otherwise this JSON is
+written. Copy UI changes into the JSON pieces below by hand and keep the
+claudeAgent block. The JSON must not contain a backtick: write \u0060.
+*/ -}}
+{{- $repo := `{
+  "defaultAutoPull": true,
+  "defaultModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-opus-5-5",
+    "options": [
+      {
+        "id": "effort",
+        "value": "high"
+      }
+    ]
+  },
+  "projectSettingsFolded": true,
+  "compactIdleThreads": true,
+  "idleCompaction": "beforeCacheExpires",
+  "addProjectBaseDirectory": "~/Projects",
+  "ghqCloneLayout": true,
+  "removeAgentCreditsOnMerge": true,
+  "reviewGuidesEnabled": true,
+  "reviewGuideModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-haiku-5-5"
+  },
+  "providerInstances": {
+    "codex": {
+      "driver": "codex",
+      "enabled": false
+    }` -}}
+{{- /* T3 starts claude directly, without the ~/.env.local alias that loads the machine settings. */ -}}
+{{- if stat (joinPath .chezmoi.homeDir ".claude/settings.machine.json") }}
+{{- $repo = print $repo `,
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "config": {
+        "launchArgs": "--settings ~/.claude/settings.machine.json"
+      }
+    }` }}
+{{- end }}
+{{- $repo = print $repo `
+  }
+}
+` -}}
+{{- if index (jq "(.[0] | try fromjson catch null) == (.[1] | fromjson)" (list .chezmoi.stdin $repo)) 0 -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $repo -}}
+{{- end -}}
