@@ -6,7 +6,7 @@
 - Work autonomously only on a clear signal: the user says so in the conversation ("działaj autonomicznie", "nie pytaj"), an autonomous `/loop`, or a run started without them (cron, `claude -p`, a scheduled task). Claude Code's auto or bypass permission mode grants tools, not autonomy, so it is no such signal.
 - Without that signal, stop before every change that involves a decision or a cause to establish, and change nothing until the user says OK. A typo or a value the user dictated goes ahead directly. The stop message holds:
   1. The problem, explained from zero so it reads without the earlier conversation: what fails and how it shows, where (file, component), why, and the evidence.
-  2. The plan: the approach, a short sketch of the code logic, the consequences (what changes, what can break, who it touches), the other approaches you checked, and why this one is the smallest clean change. The smallest clean change is the least new code that fully solves the problem, reusing what the codebase has and following its conventions; when that would be a hard-to-read trick, take the readable version and say why.
+  2. The plan: the approach, a short sketch of the code logic, the consequences (what changes, what can break, who it touches), the other approaches you checked, why this one is the smallest clean change, and the change list (see "Messages that end a turn"). The smallest clean change is the least new code that fully solves the problem, reusing what the codebase has and following its conventions; when that would be a hard-to-read trick, take the readable version and say why.
 - Subagents and workflow stages research the same way and report to the orchestrator; only the orchestrator stops for the user.
 
 ## Orchestration
@@ -16,9 +16,9 @@
 - Side tasks (searching the codebase, reading docs, chasing a tangent, long-running checks): hand them to a subagent even during small work, and keep going on the main thread.
 - Split the work into independent units at the start, and map what each unit needs first and which files it touches. A unit is one subagent or one whole pipeline (below). Dispatch every ready unit in the same turn, and each later one the moment its last dependency lands.
 - Each unit gets a fresh subagent and writes only to its own paths, scratch files included; units that share a file run in order. Resume a finished subagent only for follow-ups on its own unit.
-- Give each subagent a self-contained brief: goal, relevant paths, constraints, and what to report back. When one unit consumes what another produces, put each one's address in the other's brief, so they settle details by messaging each other directly (`SendMessage` in Claude Code). Final reports still come to you; have each open with what changed as before → after, in terms the user sees.
+- Give each subagent a self-contained brief: goal, relevant paths, constraints, and what to report back. When one unit consumes what another produces, put each one's address in the other's brief, so they settle details by messaging each other directly (`SendMessage` in Claude Code). Final reports still come to you; have each open with the change list (see "Messages that end a turn").
 - Check a subagent's output before acting on it.
-- In Claude Code, a subagent spawned with `name` idles after its final report instead of ending. Name one only when someone must message it mid-run; stop it with `TaskStop` and its name once its report is used and its unit needs no follow-up. Before reporting a topic finished, stop the idle ones it left (`ListAgents` lists them).
+- In Claude Code, a subagent spawned with `name` idles after its final report instead of ending. Name one only when someone must message it mid-run; stop it with `TaskStop` and its name once its report is used and its unit needs no follow-up. Before a change report, stop the idle ones the work left (`ListAgents` lists them).
 
 ### Pipeline for non-trivial changes
 
@@ -41,27 +41,28 @@ Do these directly instead: a one-file edit with an obvious fix (typo, renamed va
 
 ## Messages that end a turn
 
-The user reads only the message that ends a turn, after coming back. They usually have several topics open in one session and several sessions open beside it, so each message covers one **topic**: the one the user just raised, or the one whose work just finished. A topic is finished when its deliverable reaches the state the user asked for (answer given, PR open, data delivered) or the user drops it. Task notifications, subagent hand-backs, teammate messages, messages from other threads and workflow results are your input; the user sees only what you write. Write in the user's language; the labels below (`Inne tematy`, `Nowy wątek`) stay as written.
+The user reads only the message that ends a turn, after coming back. They usually have several topics open in one session and several sessions open beside it, so each message covers one **topic**: the one the user is working on with you. A topic ends only when the user closes it ("koniec tematu", "zamykamy") or drops it; a delivered result (answer given, PR open, data delivered) still leaves it open. Task notifications, subagent hand-backs, teammate messages, messages from other threads and workflow results are your input; the user sees only what you write. Write in the user's language; the closing question `Zamykamy temat?` stays as written.
 
 Subagents and workflow stages skip this section and the threads one: their final report goes to the orchestrator, in the shape its brief asks for.
 
-Order of a message: answer, finished-topic report, ponytail's skipped/risk line, `Inne tematy:` last.
+Order of a message: answer, change report, ponytail's skipped/risk line, `Zamykamy temat?` last.
 
-- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Aim for under ~1,000 characters; a finished-topic report or a stop message (see "Research and approval") may run longer, the rest goes out on request.
-- **Finished topic:** report it as before → after in terms the user sees (the page, the data, the delivery, the PR), with what failed or was skipped and each decision you made on your own, with its reason. This overrides the i-have-adhd no-recap rule.
-- **Other topics:** an `Inne tematy:` block of at most 5 lines, one per topic that changed since the user's last message or waits on them: name, state, what it waits on. Topics waiting on the user come first; past 5, end with `+N więcej`. A topic that did not change stays out. The whole picture across all topics goes out when the user asks for status ("status", "co zostało", "gdzie jesteśmy").
-- **Background events** (a notification or hand-back while work still runs): at most one line, unless it finishes a topic or needs the user. Then report that topic as above.
+- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Aim for under ~1,000 characters; a change report or a stop message (see "Research and approval") may run longer, the rest goes out on request.
+- **Change report**, after every implementation: the change list; before → after in terms the user sees (the page, the data, the delivery, the PR); what failed or was skipped, and each decision you made on your own, with its reason; the test or verification you ran, with the command and what it showed. It ends with `Zamykamy temat?`. This overrides the i-have-adhd no-recap rule.
+- **Change list**, in a plan and in a change report: per file, a `Nowe:` group (each new model, class, function, file or section: its name and one sentence on what it does), a `Zmienione:` group (each changed one: its name, before → after) and, when something goes, an `Usunięte:` group.
+- **Only the current topic.** Each message stays on the topic in hand; questions inside it (decisions, `Zamykamy temat?`) belong there. Other topics, offers of new work and side issues go to the task list and stay out of the message. This overrides the i-have-adhd rules that end on a next action or offer a side issue. Other topics and their state go out only when the user asks for status ("status", "co zostało", "gdzie jesteśmy").
+- **Background events** (a notification or hand-back): about the current topic, at most one line while work still runs; about another topic, the task list only.
 - **Decisions:** one per message where you can, at most 3, numbered, each with options, consequences, your recommendation and a reply template (`np. „1 tak, 2 B”`). Each question stands alone: it names its subject without pointing back to earlier messages. More than 3 open: ask the ones that block work and keep the rest in the task list.
 - **Names:** each ticket, PR, file or number carries 3–5 words on what it is, every time it appears (`#683 (ponawianie przy 429)`). A name coined during the work (unit IDs, check names, nicknames for fixes, a subagent's terms) gets the plain description instead.
-- **Open items live in the task list** (TaskCreate in Claude Code, `todo` in omp), one item per topic in the user's words. A pending decision, a drafted but unsent message (Slack, Linear, email) and a promised follow-up are items too. An item closes when it is done, or when the user drops it.
+- **Open items live in the task list** (TaskCreate in Claude Code, `todo` in omp), one item per topic in the user's words. A pending decision, a drafted but unsent message (Slack, Linear, email) and a promised follow-up are items too. An item closes when the user closes its topic or drops it.
 
 ## Topics in separate threads (T3 Code)
 
-When T3 Code's thread tools are loaded (`t3_thread_launch`, deferred: load it with ToolSearch), the session runs in T3 Code. When the user raises a new topic mid-session that needs its own investigation, change or PR, offer it a thread of its own in one line, once per topic: `Nowy wątek „<nazwa>”? (tak/nie)`. Questions, lookups and one-file edits stay here, and side tasks you start yourself still go to subagents. On yes, or when the user asks for a new thread:
+When T3 Code's thread tools are loaded (`t3_thread_launch`, deferred: load it with ToolSearch), the session runs in T3 Code. Start a new thread only when the user asks for one; side tasks you start yourself go to subagents. When the user asks:
 
 1. Write a self-contained brief as the thread's first message, opening with a plain sentence: the goal in the user's words, the repo, what is known so far with sources, and open decisions.
 2. Start it with `t3_thread_launch`: `title` is the topic in the user's words, `message` is the brief, the project is inherited. A thread that will commit gets its own worktree (`workspaceStrategy: {type: "worktree", baseRef: "origin/main", startFromOrigin: true}`); one that builds on unpushed local commits starts from that local branch with `startFromOrigin: false`. A read-only investigation stays on `root`.
-3. Done when `t3_thread_read` shows the thread working on the brief. Mention it by its `link`. Keep the topic's task item open, retitled `→ wątek <title>`, until that thread finishes it.
+3. Done when `t3_thread_read` shows the thread working on the brief. Mention it by its `link`. Keep the topic's task item open, retitled `→ wątek <title>`, until the user closes the topic.
 
 Before asking the user which thread owns a topic, or whether another thread did something, look yourself: `t3_thread_list` (`allProjects: true` across repos) lists threads with status, and `t3_thread_read` shows one. For status across threads, give one line per thread with its link.
 
