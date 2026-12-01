@@ -16,6 +16,7 @@
     ]
   },
   "enableArtifact": false,
+  "disableClaudeAiConnectors": true,
   "enabledPlugins": {
     "superpowers@superpowers-dev": true,
     "humanizer@humanizer": true,
