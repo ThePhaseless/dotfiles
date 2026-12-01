@@ -34,3 +34,14 @@
 .omp/plugins
 .omp/marketplaces.json
 
+
+# T3 Code: only settings.json is tracked; never state, tokens or machine-specific UI state
+.t3/userdata/secrets
+.t3/userdata/clerk
+.t3/userdata/*.sqlite*
+.t3/userdata/logs
+.t3/userdata/client-settings.json
+.t3/userdata/desktop-settings.json
+.t3/caches
+.t3/worktrees
+.t3/scratch
