@@ -26,5 +26,14 @@
       "driver": "codex",
       "enabled": false
     }
+{{- /* T3 starts claude directly, without the ~/.env.local alias that loads the machine settings. */}}
+{{- if stat (joinPath .chezmoi.homeDir ".claude/settings.machine.json") }},
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "config": {
+        "launchArgs": "--settings ~/.claude/settings.machine.json"
+      }
+    }
+{{- end }}
   }
 }

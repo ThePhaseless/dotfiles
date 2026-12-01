@@ -23,7 +23,7 @@ Source name → target: `dot_x` → `~/.x`, `executable_` sets +x, `.tmpl` is a 
 | zsh plugins | `dot_zsh_plugins.txt` | antidote, rebuilt when the file is newer than `~/.zsh_plugins.zsh` |
 | Claude Code settings and global instructions, including the agent guide for working anywhere in `~` | `dot_claude/settings.json`, `dot_claude/CLAUDE.md` | Claude Code; omp also reads `~/.claude/CLAUDE.md` (in every directory, unlike `~/AGENTS.md`, which it never reads) and Claude plugins |
 | omp settings | `dot_omp/private_agent/modify_private_config.yml` (modify template: keeps the local `modelRoles` block, written in omp's comment-free format) | omp |
-| T3 Code server settings | `dot_t3/private_userdata/private_settings.json` (plain copy; T3 Code rewrites the target, copy it back after UI changes) | T3 Code |
+| T3 Code server settings | `dot_t3/private_userdata/private_settings.json.tmpl` (T3 Code rewrites the target; after UI changes, merge them into the template by hand and keep its `claudeAgent` block, which machines with `~/.claude/settings.machine.json` get) | T3 Code |
 | omp bridges for Claude plugin hooks | `dot_omp/private_agent/extensions/*.ts` | omp, auto-loaded from `~/.omp/agent/extensions/` |
 | Claude Code + omp plugin owned by this repo (MCP server) | `plugins/<name>/` + `.claude-plugin/marketplace.json` (repo root, not applied) | Claude Code via marketplace `dotfiles` on GitHub after a push; omp via Claude's `installed_plugins.json` |
 
