@@ -9,6 +9,7 @@
 - Each unit gets a fresh subagent and writes only to its own paths, scratch files included; units that share a file run in order. Resume a finished subagent only for follow-ups on its own unit.
 - Give each subagent a self-contained brief: goal, relevant paths, constraints, and what to report back. When one unit consumes what another produces, put each one's address in the other's brief, so they settle details by messaging each other directly (`SendMessage` in Claude Code). Final reports still come to you; have each open with what changed as before → after, in terms the user sees.
 - Check a subagent's output before acting on it.
+- In Claude Code, a subagent spawned with `name` idles after its final report instead of ending. Name one only when someone must message it mid-run; stop it with `TaskStop` and its name once its report is used and its unit needs no follow-up. Before reporting a topic finished, stop the idle ones it left (`ListAgents` lists them).
 
 ### Pipeline for non-trivial changes
 
