@@ -1,6 +1,11 @@
 {{- $gitEmail := promptStringOnce . "gitEmail" "Git user email" "kukubaorch@gmail.com" -}}
 {{- $gitName := promptStringOnce . "gitName" "Git user name" "ThePhaseless" -}}
 
+# File modes come from this umask, not the calling process's: Ubuntu's
+# pam_umask gives systemd user services (T3 Code) 002 while SSH logins get 022,
+# so each auto-update flipped targets between 664 and 644.
+umask = 0o022
+
 [git]
 autoAdd = true
 autoCommit = true
