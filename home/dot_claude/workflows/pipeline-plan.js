@@ -46,11 +46,12 @@ const planPrompt = (plan, issues) => [
   plan ? `Previous plan, to revise:\n${plan}` : '',
   issues.length ? `Open review issues on that plan. The revised plan resolves each one:\n${text(issues)}` : '',
   `Write the plan into \`plan\` as Markdown with these sections:
-1. Files: every file to create or change, and why. Include every place the change must reach: callers, tests, fixtures, config, exports.
-2. Steps: the ordered steps.
-3. Verification: the commands and checks that prove the change works.
-4. Risks.
-5. Units, as the last section. Split the work into units another agent implements one each. For each unit give:
+1. Approach: the 2-3 approaches you checked, each with its cost and consequences, then the one you chose and why it is the smallest clean change: the least new code that fully solves the problem, reusing what the codebase has and following its conventions. When that would be a hard-to-read trick, choose the readable version and say why.
+2. Files: every file to create or change, and why. Include every place the change must reach: callers, tests, fixtures, config, exports.
+3. Steps: the ordered steps.
+4. Verification: the commands and checks that prove the change works.
+5. Risks.
+6. Units, as the last section. Split the work into units another agent implements one each. For each unit give:
    - id: U1, U2, ...
    - goal: what the unit delivers.
    - files: the repo-relative paths of the files or directories it creates or edits, written out in full (no globs). Include every manifest, lockfile, generated file and migration it changes.
@@ -70,6 +71,7 @@ const reviewPrompt = (plan, issues) => [
   issues.length ? `Issues from the previous review. Check these are resolved; report new ones. Report a previous issue again only when the plan still leaves it open:\n${text(issues)}` : '',
   `Check the plan against the request and the code:
 - It does everything the request asks, and only that.
+- Approach: it weighs 2-3 approaches and picks the smallest clean change. A smaller or cleaner approach visible in the code that the plan did not weigh is a major; name it in the fix.
 - Every file it names exists or is created by the plan, and every place the change must reach (callers, tests, fixtures, config, exports) is listed.
 - The steps run in an order that works, and the verification proves the change.
 - Units: each unit's files cover every file it edits, including manifests, lockfiles, generated files and migrations; paths are repo-relative files or directories, written out in full; units that share a file depend on each other, the later on the earlier; dependsOn names earlier units only; independent items sit in separate units.

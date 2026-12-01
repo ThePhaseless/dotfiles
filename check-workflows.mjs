@@ -235,6 +235,8 @@ const SCENARIOS = [
       contains(ctx, 'plan-review:1', 'Steps open with a reproduction')
       for (const l of ['plan:1', 'plan-review:1']) contains(ctx, l, 'never deploy, push, install, migrate or apply')
       contains(ctx, 'plan:1', 'add a question asking how to reproduce the bug safely')
+      contains(ctx, 'plan:1', 'why it is the smallest clean change')
+      contains(ctx, 'plan-review:1', 'A smaller or cleaner approach visible in the code that the plan did not weigh is a major')
       lacks(ctx, 'plan-review:1', 'add a question asking how to reproduce the bug safely')
     } },
 

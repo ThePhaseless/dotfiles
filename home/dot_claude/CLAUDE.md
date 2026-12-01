@@ -1,5 +1,14 @@
 # Global instructions
 
+## Research and approval
+
+- Find the root cause before you name a problem, in every mode: learn how the thing works, trace the fault to where it starts, and confirm that spot is the cause, not a symptom, with a reproduction, a log or a file:line trace.
+- Work autonomously only on a clear signal: the user says so in the conversation ("działaj autonomicznie", "nie pytaj"), an autonomous `/loop`, or a run started without them (cron, `claude -p`, a scheduled task). Claude Code's auto or bypass permission mode grants tools, not autonomy, so it is no such signal.
+- Without that signal, stop before every change that involves a decision or a cause to establish, and change nothing until the user says OK. A typo or a value the user dictated goes ahead directly. The stop message holds:
+  1. The problem, explained from zero so it reads without the earlier conversation: what fails and how it shows, where (file, component), why, and the evidence.
+  2. The plan: the approach, a short sketch of the code logic, the consequences (what changes, what can break, who it touches), the other approaches you checked, and why this one is the smallest clean change. The smallest clean change is the least new code that fully solves the problem, reusing what the codebase has and following its conventions; when that would be a hard-to-read trick, take the readable version and say why.
+- Subagents and workflow stages research the same way and report to the orchestrator; only the orchestrator stops for the user.
+
 ## Orchestration
 
 - Small tasks (a quick answer, a one-file edit, a single command): do them directly.
@@ -15,8 +24,8 @@
 
 A change is non-trivial when it spans several files or components, changes behaviour that other code or people rely on, or needs a design choice. Run each one through four stages, each a fresh subagent:
 
-1. Plan: write the plan.
-2. Plan review: check the plan against the request and the code. Revise and review again until it passes; when a revision makes no progress, bring the open issues to the user.
+1. Plan: write the plan, opening with the 2–3 approaches you checked, each with its cost and consequences, and why the chosen one is the smallest clean change (see "Research and approval").
+2. Plan review: check the plan against the request and the code; a smaller or cleaner approach visible in the code that the plan did not weigh is a major. Revise and review again until it passes; when a revision makes no progress, bring the open issues to the user.
 3. Implement: carry out the approved plan.
 4. Implementation review: two fresh subagents review the diff and tag every finding blocker, major or minor. Each blocker and major carries a concrete failure scenario and evidence (a failing test, a command and its output, or a file:line trace); one without a failure scenario counts as minor. One checks the diff against the plan. The other is a blind review: it gets the diff and the repo, never the plan, and checks the environments the repo declares or supports, every caller and consumer, partial failures (one replica, consumer or tenant, not all), noise (alerts, logs, retries) and the file's own conventions. Then a fresh read-only verifier per blocker and major tries to disprove it from the code; a finding survives only when the verifier confirms it with file:line evidence, or when the verifier itself fails (then it goes on marked unverified), and later rounds see refuted ones as settled. Send every surviving finding to a fresh implementer. Done when a round has no blocker or major; minor fixes ship without another review. After a fix round that had a blocker or major, run both again on the delta since their last pass, give them the findings already settled, and have them report only new or regressed ones. Keep going until no blocker or major is open. When a fix round makes no progress (nothing changed, a finding declined, or a fixed finding keeps returning), stop and bring the open findings to the user. Open the PR only after that.
 
@@ -24,7 +33,7 @@ Each non-trivial change runs its own pipeline as a unit beside the others; items
 
 A subagent briefed with one stage does that stage itself and returns its result; the orchestrator starts every stage.
 
-In Claude Code, run the pipeline through two saved workflows. The user has asked for them to run whenever this pipeline applies, with no further opt-in. `pipeline-plan` runs stages 1–2. When it returns questions or unresolved issues, bring them to the user and rerun it with the plan, the issues and the answers. When it returns `ready`, check the plan and approve it yourself; the user sees the plan only when it came with questions. Then pass it to `pipeline-implement`, which runs stages 3–4 and returns `done` or the open findings to bring to the user. Before calling the change done, run the `notRun` steps that the repo's instructions already allow (such as `chezmoi apply`) and bring the rest (deploy, push, migration) to the user. Any other status: bring it and the run log to the user. Where there is no Workflow tool (omp) or the change is outside a git repo, run the same stages with subagents.
+In Claude Code, run the pipeline through two saved workflows. The user has asked for them to run whenever this pipeline applies, with no further opt-in. `pipeline-plan` runs stages 1–2. When it returns questions or unresolved issues, bring them to the user and rerun it with the plan, the issues and the answers. When it returns `ready`, check the plan, then bring it to the user as a stop message (see "Research and approval") and wait for their OK; in an autonomous run, approve it yourself. Then pass it to `pipeline-implement`, which runs stages 3–4 and returns `done` or the open findings to bring to the user. Before calling the change done, run the `notRun` steps that the repo's instructions already allow (such as `chezmoi apply`) and bring the rest (deploy, push, migration) to the user. Any other status: bring it and the run log to the user. Where there is no Workflow tool (omp) or the change is outside a git repo, run the same stages with subagents.
 
 Run it for: a new feature, script or plugin with its omp bridge; a bug whose cause is still unknown; a refactor across modules; a change to a data pipeline, schema or scraper output.
 
@@ -38,7 +47,7 @@ Subagents and workflow stages skip this section and the threads one: their final
 
 Order of a message: answer, finished-topic report, ponytail's skipped/risk line, `Inne tematy:` last.
 
-- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Aim for under ~1,000 characters; a finished-topic report may run longer, the rest goes out on request.
+- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Aim for under ~1,000 characters; a finished-topic report or a stop message (see "Research and approval") may run longer, the rest goes out on request.
 - **Finished topic:** report it as before → after in terms the user sees (the page, the data, the delivery, the PR), with what failed or was skipped and each decision you made on your own, with its reason. This overrides the i-have-adhd no-recap rule.
 - **Other topics:** an `Inne tematy:` block of at most 5 lines, one per topic that changed since the user's last message or waits on them: name, state, what it waits on. Topics waiting on the user come first; past 5, end with `+N więcej`. A topic that did not change stays out. The whole picture across all topics goes out when the user asks for status ("status", "co zostało", "gdzie jesteśmy").
 - **Background events** (a notification or hand-back while work still runs): at most one line, unless it finishes a topic or needs the user. Then report that topic as above.
