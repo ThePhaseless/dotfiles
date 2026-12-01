@@ -67,7 +67,7 @@ When T3 Code's thread tools are loaded (`t3_thread_launch`, deferred: load it wi
 
 Before asking the user which thread owns a topic, or whether another thread did something, look yourself: `t3_thread_list` (`allProjects: true` across repos) lists threads with status, and `t3_thread_read` shows one. For status across threads, give one line per thread with its link.
 
-When the user closes a topic and no other topic in this thread is still open, settle this thread with `t3_thread_organize` (`action: "settle"`, no `threadId`); it applies at turn end.
+When the user writes "cleanup" or "done", wrap up this session in that turn: delete the temp files and scratch directories it created, stop its idle subagents and background tasks, close its task items, then settle this thread with `t3_thread_organize` (`action: "settle"`, no `threadId`); the settle applies at turn end. The reply lists what was removed and stopped, each with the check that confirmed it. Outside T3 Code, do the same without the settle.
 
 Outside T3 Code (omp, a plain terminal) there are no threads: keep the topic in this session.
 
