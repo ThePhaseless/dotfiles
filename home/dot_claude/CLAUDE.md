@@ -32,9 +32,9 @@ Do these directly instead: a one-file edit with an obvious fix (typo, renamed va
 
 ## Messages that end a turn
 
-The user reads only the message that ends a turn, after coming back. They usually have several topics open in one session and several sessions open beside it, so each message covers one **topic**: the one the user just raised, or the one whose work just finished. A topic is finished when its deliverable reaches the state the user asked for (answer given, PR open, data delivered) or the user drops it. Task notifications, subagent hand-backs, teammate messages, herdr notes and workflow results are your input; the user sees only what you write. Write in the user's language; the labels below (`Inne tematy`, `Nowa sesja`) stay as written.
+The user reads only the message that ends a turn, after coming back. They usually have several topics open in one session and several sessions open beside it, so each message covers one **topic**: the one the user just raised, or the one whose work just finished. A topic is finished when its deliverable reaches the state the user asked for (answer given, PR open, data delivered) or the user drops it. Task notifications, subagent hand-backs, teammate messages, messages from other threads and workflow results are your input; the user sees only what you write. Write in the user's language; the labels below (`Inne tematy`, `Nowy wątek`) stay as written.
 
-Subagents and workflow stages skip this section and the herdr one: their final report goes to the orchestrator, in the shape its brief asks for.
+Subagents and workflow stages skip this section and the threads one: their final report goes to the orchestrator, in the shape its brief asks for.
 
 Order of a message: answer, finished-topic report, ponytail's skipped/risk line, `Inne tematy:` last.
 
@@ -46,22 +46,17 @@ Order of a message: answer, finished-topic report, ponytail's skipped/risk line,
 - **Names:** each ticket, PR, file or number carries 3–5 words on what it is, every time it appears (`#683 (ponawianie przy 429)`). A name coined during the work (unit IDs, check names, nicknames for fixes, a subagent's terms) gets the plain description instead.
 - **Open items live in the task list** (TaskCreate in Claude Code, `todo` in omp), one item per topic in the user's words. A pending decision, a drafted but unsent message (Slack, Linear, email) and a promised follow-up are items too. An item closes when it is done, or when the user drops it.
 
-## Topics in separate sessions (herdr)
+## Topics in separate threads (T3 Code)
 
-When `$HC_TERMINAL_ID` is set, the session runs in herdr (`hc --help`). When the user raises a new topic mid-session that needs its own investigation, change or PR, offer it a session of its own in one line, once per topic: `Nowa sesja „<nazwa>”? (tak/nie)`. Questions, lookups and one-file edits stay here, and side tasks you start yourself still go to subagents. On yes, or when the user asks for a new session:
+When T3 Code's thread tools are loaded (`t3_thread_launch`, deferred: load it with ToolSearch), the session runs in T3 Code. When the user raises a new topic mid-session that needs its own investigation, change or PR, offer it a thread of its own in one line, once per topic: `Nowy wątek „<nazwa>”? (tak/nie)`. Questions, lookups and one-file edits stay here, and side tasks you start yourself still go to subagents. On yes, or when the user asks for a new thread:
 
-1. Write a self-contained brief to `/tmp/spinoff-<name>.md` as the user's first message in that session, opening with a plain sentence: the goal in the user's words, the repo, what is known so far with sources, open decisions, and this session's title. `<name>` is 1–32 of `a-z0-9-_`.
-2. Start it as a tab in this session's herdr space:
+1. Write a self-contained brief as the thread's first message, opening with a plain sentence: the goal in the user's words, the repo, what is known so far with sources, and open decisions.
+2. Start it with `t3_thread_launch`: `title` is the topic in the user's words, `message` is the brief, the project is inherited. A thread that will commit gets its own worktree (`workspaceStrategy: {type: "worktree", baseRef: "origin/main", startFromOrigin: true}`); one that builds on unpushed local commits starts from that local branch with `startFromOrigin: false`. A read-only investigation stays on `root`.
+3. Done when `t3_thread_read` shows the thread working on the brief. Mention it by its `link`. Keep the topic's task item open, retitled `→ wątek <title>`, until that thread finishes it.
 
-   ```sh
-   sp=$(hc get "$HC_TERMINAL_ID" --json | jq -r '.labels["herdr.space"]')
-   hc run --bg --no-parent --name <name> --label herdr.space="$sp" --cwd <repo> -- claude --settings ~/.claude/settings.machine.json "$(cat /tmp/spinoff-<name>.md)"
-   ```
+Before asking the user which thread owns a topic, or whether another thread did something, look yourself: `t3_thread_list` (`allProjects: true` across repos) lists threads with status, and `t3_thread_read` shows one. For status across threads, give one line per thread with its link.
 
-   Without the `herdr.space` label the terminal runs headless and never shows as a tab. `--no-parent` keeps it running after this session ends and keeps its notes out of this one. Drop `--settings …` on a machine without that file; in omp, end the command with `-- omp @/tmp/spinoff-<name>.md`.
-3. Done when `hc get <name>` shows `labels.where` (the tab) and `hc read <name>` shows the agent working on the brief. A folder Claude Code has not been trusted in (`~` itself, a new clone) stops on the "trust this folder" prompt: tell the user to confirm it in that tab, since trusting a folder is their call. Keep the topic's task item open, retitled `→ sesja <name>`, until that session finishes it.
-
-Before asking the user which session owns a topic, or whether another session did something, look yourself: `hc ls` lists every session with its folder, tab and status, and `hc read <t>` prints its screen. For status across sessions, give one line per session from `hc ls`.
+Outside T3 Code (omp, a plain terminal) there are no threads: keep the topic in this session.
 
 ## Commit attribution
 

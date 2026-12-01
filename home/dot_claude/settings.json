@@ -15,20 +15,6 @@
       "Workflow(pipeline-implement)"
     ]
   },
-  "hooks": {
-    "SessionStart": [
-      {
-        "matcher": "^(startup|resume|clear|compact|fork)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$HOME/.claude/hooks/herdr-agent-state.sh\"; [ -f \"$f\" ] && bash \"$f\" session || true",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
-  },
   "enableArtifact": false,
   "enabledPlugins": {
     "superpowers@superpowers-dev": true,
