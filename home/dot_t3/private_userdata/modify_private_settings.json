@@ -7,6 +7,7 @@ written. Copy UI changes into the JSON pieces below by hand and keep the
 claudeAgent block. The JSON must not contain a backtick: write \u0060.
 */ -}}
 {{- $repo := `{
+  "fastWorktreeCheckout": true,
   "defaultAutoPull": true,
   "defaultModelSelection": {
     "instanceId": "claudeAgent",
@@ -22,6 +23,7 @@ claudeAgent block. The JSON must not contain a backtick: write \u0060.
   "compactIdleThreads": true,
   "idleCompaction": "beforeCacheExpires",
   "linkedEnvironmentsEnabled": true,
+  "promptSuggestionsEnabled": true,
   "addProjectBaseDirectory": "~/Projects",
   "ghqCloneLayout": true,
   "removeAgentCreditsOnMerge": true,
