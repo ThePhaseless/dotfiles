@@ -35,9 +35,9 @@ _ssh_login=0
 # hand-off below recognises it.
 # Opt out: echo 'export TMUX_AUTO=0' >> ~/.env.local, or per login
 # ssh -t host 'TMUX_AUTO=0 zsh -l'
-if [[ ${TMUX_AUTO:-1} != 0 && -z $TMUX && $TERM != dumb && -z $INSIDE_EMACS ]] &&
+if [[ ${TMUX_AUTO:-1} != 0 && -z $TMUX && $TERM != dumb && -z $INSIDE_EMACS && -t 0 && -t 1 ]] &&
     [[ $_ssh_login == 0 || $TERM != (tmux|screen)* ]] &&
-    [[ $TERM_PROGRAM != (vscode|zed) && $TERMINAL_EMULATOR != JetBrains* ]] && command -v tmux >/dev/null; then
+    [[ $TERM_PROGRAM != (vscode|zed|t3code) && $TERMINAL_EMULATOR != JetBrains* ]] && command -v tmux >/dev/null; then
     # A client TERM this host has no terminfo for (xterm-ghostty on macOS) makes tmux refuse to start.
     _tmux_term=$TERM
     infocmp "$_tmux_term" >/dev/null 2>&1 || _tmux_term=xterm-256color
@@ -216,7 +216,7 @@ init_docker() {
         return 0
     fi
 
-    local plugin="$HOME/.cache/antidote/github.com/ohmyzsh/ohmyzsh/plugins/docker/docker.plugin.zsh"
+    local plugin="$ZSH/plugins/docker/docker.plugin.zsh"   # $ZSH: the oh-my-zsh clone, set by use-omz
     if [[ -f "$plugin" ]]; then
         source "$plugin"
     fi
