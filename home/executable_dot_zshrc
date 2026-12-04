@@ -173,7 +173,16 @@ init_antidote() {
         return 1
     fi
 
-    if [[ ! -s "$plugins_zsh" ]] || [[ "$plugins_txt" -nt "$plugins_zsh" ]]; then
+    local line rebuild=0
+    [[ ! -s "$plugins_zsh" || "$plugins_txt" -nt "$plugins_zsh" ]] && rebuild=1
+    # A clone that failed during a bundle leaves source lines to missing files; a rebuild clones it again.
+    if (( ! rebuild )); then
+        for line in ${(M)${(f)"$(<$plugins_zsh)"}:#*source \"*}; do
+            [[ -e ${(e)${${line#*source \"}%\"}} ]] || { rebuild=1; break }
+        done
+    fi
+
+    if (( rebuild )); then
         (
             source "$antidote_dir/antidote.zsh"
             antidote bundle < "$plugins_txt" > "$plugins_zsh"
