@@ -26,6 +26,7 @@ _ssh_login=0
 
 # Terminals start in a new tmux session; a detached one is never reattached by
 # itself, the first prompt only names it (WARN_TMUX_RESUME).
+# A new session that the client leaves before its first command closes (@fresh).
 # An ssh login from inside tmux (TERM tmux* or screen*) keeps a plain shell, so
 # tmux does not nest.
 # Leaving tmux (exit, detach) closes the terminal; when tmux fails or
@@ -109,12 +110,24 @@ if [[ $TERM != dumb ]]; then   # dumb: Emacs TRAMP parses the output
     [[ ${WARN_FZF:-1} != 0 ]] && command -v tmux >/dev/null && ! command -v fzf >/dev/null &&
         _prompt_warn+=(fzf WARN_FZF "not installed, so prefix + ? shows the plain key list instead of the tmux-fzf search.")
     if [[ ${WARN_TMUX_RESUME:-1} != 0 && -n $TMUX && -n $TMUX_NEW_SESSION ]]; then
-        tmux set-environment -u TMUX_NEW_SESSION   # only the session's first shell, not every new window
         _tmux_detached=(${${(M)${(f)"$(tmux list-sessions -F '#{session_attached}:#{session_name}' 2>/dev/null)"}:#0:*}#0:})
         (( $#_tmux_detached )) &&
             _prompt_warn+=(tmux WARN_TMUX_RESUME "detached sessions: ${(j:, :)_tmux_detached}. Resume: tmux switch-client -t $_tmux_detached[1]")
         unset _tmux_detached
     fi
+fi
+# The first shell of a new session marks its pane @fresh until its first command;
+# a client that leaves the session before that closes it (dot_tmux.conf). The
+# resume hint above (tmux switch-client) does not count as that command.
+if [[ -n $TMUX && -n $TMUX_NEW_SESSION ]]; then
+    tmux set-environment -u TMUX_NEW_SESSION \; set-option -p -t "$TMUX_PANE" @fresh 1   # only the session's first shell, not every new window
+    _tmux_fresh_preexec() {
+        [[ $1 == tmux\ switch* ]] && return
+        tmux set-option -pu -t "$TMUX_PANE" @fresh
+        add-zsh-hook -d preexec _tmux_fresh_preexec
+    }
+    autoload -Uz add-zsh-hook
+    add-zsh-hook preexec _tmux_fresh_preexec
 fi
 unset TMUX_NEW_SESSION
 if (( $#_prompt_warn )); then
