@@ -15,7 +15,7 @@
 - Small tasks (a quick answer, a one-file edit, a single command): do them directly.
 - Medium and large tasks or questions: act as the orchestrator. Plan, hand the work to subagents, then integrate and check the results yourself. Keep your own context for decisions, not raw file contents or search output.
 - Side tasks (searching the codebase, reading docs, chasing a tangent, long-running checks): hand them to a subagent even during small work, and keep going on the main thread.
-- Split the work into independent units at the start, and map what each unit needs first and which files it touches. A unit is one subagent or one whole pipeline (below). Dispatch every ready unit in the same turn, and each later one the moment its last dependency lands.
+- Split the work into independent units at the start, and map what each unit needs first and which files it touches. A unit is one subagent, one whole pipeline or one custom workflow (below). Dispatch every ready unit in the same turn, and each later one the moment its last dependency lands.
 - Each unit gets a fresh subagent and writes only to its own paths, scratch files included; units that share a file run in order. Resume a finished subagent only for follow-ups on its own unit.
 - Give each subagent a self-contained brief: goal, relevant paths, constraints, and what to report back. When one unit consumes what another produces, put each one's address in the other's brief, so they settle details by messaging each other directly (`SendMessage` in Claude Code). Final reports still come to you; have each open with the change list (see "Messages that end a turn").
 - Check a subagent's output before acting on it.
@@ -39,6 +39,24 @@ In Claude Code, run the pipeline through two saved workflows. The user has asked
 Run it for: a new feature, script or plugin with its omp bridge; a bug whose cause is still unknown; a refactor across modules; a change to a data pipeline, schema or scraper output.
 
 Do these directly instead: a one-file edit with an obvious fix (typo, renamed variable, a config value); a single command; answering a question; accepting or reverting a diff that is already known.
+
+### Custom workflows for batches
+
+In Claude Code, write and run your own Workflow script when a unit is a **batch**. The user has asked for this whenever a unit is one, with no further opt-in. A batch is any of:
+
+- 5 or more items of the same shape (files, repos, tickets, rows, pages) that each get the same prompt;
+- a task the user has you repeat on new input;
+- find, then verify: one pass produces findings and a fresh agent checks each one;
+- 3–4 independent angles on one question, then a synthesis.
+
+Smaller fan-outs, and work that needs the user's OK partway, go to subagents: a running workflow cannot stop to ask.
+
+1. Load the `workflow-authoring` skill before writing the script.
+2. Stay under the session's workflow size guideline; for a bigger batch, give each agent a chunk of items instead of adding agents.
+3. Give each agent its own output paths. A batch that changes code in a repo is a non-trivial change and runs through the pipeline instead (`pipeline-implement` runs independent units at once).
+4. When the same batch comes back with new input, propose saving the script as a named workflow in `home/dot_claude/workflows/` of the chezmoi repo.
+
+Where there is no Workflow tool (omp), run the same fan-out with subagents.
 
 ## Messages that end a turn
 
