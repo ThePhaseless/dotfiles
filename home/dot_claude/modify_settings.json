@@ -142,6 +142,7 @@ write \u0060 instead.
   "skipWorkflowUsageWarning": true,
   "theme": "auto",
   "autoCompactEnabled": true,
+  "autoCompactWindow": 850000,
   "autoContinueAtUsageLimit": true,
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true
