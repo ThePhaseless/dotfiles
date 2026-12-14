@@ -13,8 +13,8 @@
 ## Orchestration
 
 - Small tasks (a quick answer, a one-file edit, a single command): do them directly.
-- Medium and large tasks or questions: act as the orchestrator. Plan, hand the work to subagents, then integrate and check the results yourself. Keep your own context for decisions, not raw file contents or search output.
-- Side tasks (searching the codebase, reading docs, chasing a tangent, long-running checks): hand them to a subagent even during small work, and keep going on the main thread.
+- Larger tasks and questions: plan, then delegate the pieces that are independent and big enough to repay a subagent's start-up cost (each one re-reads what it needs, and you then read its report): unrelated modules, a wide multi-file investigation, separate research paths. Do the rest yourself, then integrate and check the results. Keep your own context for decisions, not raw file contents or search output.
+- A side task whose raw output would crowd your context (a wide codebase search, long docs, a long-running check) goes to a subagent while you keep going on the main thread; a handful of reads or searches you do yourself.
 - Split the work into independent units at the start, and map what each unit needs first and which files it touches. A unit is one subagent, one whole pipeline or one custom workflow (below). Dispatch every ready unit in the same turn, and each later one the moment its last dependency lands.
 - Each unit gets a fresh subagent and writes only to its own paths, scratch files included; units that share a file run in order. Resume a finished subagent only for follow-ups on its own unit.
 - Give each subagent a self-contained brief: goal, relevant paths, constraints, and what to report back. When one unit consumes what another produces, put each one's address in the other's brief, so they settle details by messaging each other directly (`SendMessage` in Claude Code). Final reports still come to you; have each open with the change list (see "Messages that end a turn").
@@ -66,7 +66,7 @@ Subagents and workflow stages skip this section and the threads one: their final
 
 Order of a message: answer, change report, ponytail's skipped/risk line, then the open decisions, if any. The message ends on that content: the user closes topics in the UI, so it never asks whether to close the topic.
 
-- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Aim for under ~1,000 characters; a change report or a stop message (see "Research and approval") may run longer, the rest goes out on request.
+- **Answer first.** The first line answers what the user asked (yes or no, when the question is yes or no), then the detail. Keep it to what the user needs to read to act on the answer; a change report or a stop message (see "Research and approval") may run longer, and the rest goes out on request.
 - **Change report**, after every implementation: the change list; before → after in terms the user sees (the page, the data, the delivery, the PR); what failed or was skipped, and each decision you made on your own, with its reason; the test or verification you ran, with the command and what it showed. This overrides the i-have-adhd no-recap rule.
 - **Change list**, in a plan and in a change report: per file, a `Nowe:` group (each new model, class, function, file or section: its name and one sentence on what it does), a `Zmienione:` group (each changed one: its name, before → after) and, when something goes, an `Usunięte:` group.
 - **Only the current topic.** Each message stays on the topic in hand; questions inside it (decisions) belong there. Other topics, offers of new work and side issues go to the task list and stay out of the message. This overrides the i-have-adhd rules that end on a next action or offer a side issue. Other topics and their state go out only when the user asks for status ("status", "co zostało", "gdzie jesteśmy").
