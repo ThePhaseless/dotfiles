@@ -40,6 +40,7 @@ write \u0060 instead.
     "humanizer@humanizer": true,
     "andrej-karpathy-skills@karpathy-skills": true,
     "impeccable@impeccable": true,
+    "unslop@heydamir": true,
     "context7@context7-marketplace": true,
     "code-simplifier@claude-plugins-official": false,
     "skill-creator@claude-plugins-official": false,
@@ -87,6 +88,13 @@ write \u0060 instead.
       "source": {
         "source": "github",
         "repo": "pbakaus/impeccable"
+      },
+      "autoUpdate": true
+    },
+    "heydamir": {
+      "source": {
+        "source": "github",
+        "repo": "heydamir/unslop"
       },
       "autoUpdate": true
     },
