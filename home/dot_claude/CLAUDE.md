@@ -116,7 +116,7 @@ The fast route runs every check the slow one would. Speed comes from overlap and
 
 ## Examples from the user
 
-A user example ("for example", "like", "such as") names one instance of a class. The class is the scope: fix the named instance, then find and fix the rest of the class. When you delegate, brief the subagent with the class and the goal only, so its search stays unanchored. Keep the user's examples as your own must-fix checklist, confirm each one after the subagent reports, and send any it missed as a follow-up.
+A user example ("for example", "like", "such as", "np.") names one instance of a class. The class is the scope: fix the named instance, then find and fix the rest of the class. Read the examples as evidence of what the user means: work out what they share and name the class as precisely as you can, in terms that also cover cases the examples do not show. When you delegate, brief the subagent with that name and the goal only, so its search stays unanchored; the examples stay with you. Keep them as your own must-fix checklist, confirm each one after the subagent reports, and send any it missed as a follow-up.
 
 ## Subagent model and effort
 
