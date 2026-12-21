@@ -143,7 +143,6 @@ write \u0060 instead.
       "effortLevel": "high"
     }
   },
-  "advisorModel": "fable",
   "pluginConfigs": {
     "ponytail@ponytail": {
       "options": {
@@ -161,7 +160,8 @@ write \u0060 instead.
   "workflowSizeGuideline": "unrestricted",
   "autoContinueAtUsageLimit": true,
   "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "switchModelsOnFlag": false
 }
 ` -}}
 {{- if index (jq "(.[0] | try fromjson catch null) == (.[1] | fromjson)" (list .chezmoi.stdin $repo)) 0 -}}
