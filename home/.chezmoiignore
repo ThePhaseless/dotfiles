@@ -45,3 +45,21 @@
 .t3/caches
 .t3/worktrees
 .t3/scratch
+
+{{ if eq .chezmoi.os "windows" -}}
+# Windows: no zsh, tmux or screen, and Git signs in through Git Credential Manager instead of gh.
+# omp's models.yml reads its key from ~/.env.local, which nothing loads there.
+.bash_profile
+.bashrc
+.env
+.env.local
+.gitconfig
+.profile
+.screenrc
+.tmux.conf
+.zprofile
+.zsh_plugins.txt
+.zshenv
+.zshrc
+.omp/agent/models.yml
+{{ end -}}

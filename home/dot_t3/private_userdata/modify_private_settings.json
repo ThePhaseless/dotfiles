@@ -363,8 +363,10 @@ claudeAgent config block. The JSON must not contain a backtick: write \u0060.
   }
 }
 ` -}}
-{{- if index (jq "(.[0] | try fromjson catch null) == (.[1] | fromjson)" (list .chezmoi.stdin $repo)) 0 -}}
+{{- /* The icon and the local speech model differ per machine: keep the live values. */ -}}
+{{- $want := index (jq `(.[1] | fromjson) + ((.[0] | try fromjson catch null) // {} | with_entries(select(.key | IN("environmentIcon", "speechModelId"))))` (list .chezmoi.stdin $repo)) 0 -}}
+{{- if index (jq "(.[0] | try fromjson catch null) == .[1]" (list .chezmoi.stdin $want)) 0 -}}
 {{- .chezmoi.stdin -}}
 {{- else -}}
-{{- $repo -}}
+{{- toPrettyJson $want -}}
 {{- end -}}
