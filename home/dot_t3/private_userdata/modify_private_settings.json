@@ -4,7 +4,7 @@ T3 Code rewrites ~/.t3/userdata/settings.json on every settings change in
 its UI, in its own key order. The live file is kept byte for byte when it
 holds the same JSON as below in any key order; otherwise this JSON is
 written. Copy UI changes into the JSON pieces below by hand and keep the
-claudeAgent block. The JSON must not contain a backtick: write \u0060.
+claudeAgent config block. The JSON must not contain a backtick: write \u0060.
 */ -}}
 {{- $repo := `{
   "providerModelPreferences": {
@@ -327,23 +327,33 @@ claudeAgent block. The JSON must not contain a backtick: write \u0060.
     "instanceId": "claudeAgent",
     "model": "claude-haiku-5-5"
   },
+  "speechPostProcessingModelSelection": {
+    "instanceId": "claudeAgent",
+    "model": "claude-haiku-5-5"
+  },
   "providerInstances": {
     "codex": {
       "driver": "codex",
       "enabled": false
-    }` -}}
+    },
+    "antigravity": {
+      "driver": "antigravity",
+      "displayName": "Antigravity",
+      "enabled": true,
+      "usageAccess": "allowed"
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "usageAccess": "allowed"` -}}
 {{- /* T3 starts claude directly, without the ~/.env.local alias that loads the machine settings. */ -}}
 {{- if stat (joinPath .chezmoi.homeDir ".claude/settings.machine.json") }}
 {{- $repo = print $repo `,
-    "claudeAgent": {
-      "driver": "claudeAgent",
-      "usageAccess": "allowed",
       "config": {
         "launchArgs": "--settings ~/.claude/settings.machine.json"
-      }
-    }` }}
+      }` }}
 {{- end }}
-{{- $repo = print $repo `,
+{{- $repo = print $repo `
+    },
     "opencode": {
       "driver": "opencode",
       "displayName": "OpenCode",
