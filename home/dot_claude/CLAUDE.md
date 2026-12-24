@@ -101,6 +101,10 @@ Every wait in a script, loop or monitor is event-driven: it polls the real signa
 
 Every URL or file path ends at whitespace or a line break, so ctrl+click opens exactly that target: place it at the end of its sentence or line with no period, comma, colon or closing bracket touching it, or move it into a list item or table cell of its own.
 
+## Commands in replies
+
+Every command the user may run goes in its own fenced block tagged with the shell it is written for, in lowercase: `bash`, `zsh`, `sh`, `fish` or `powershell`. Keep it to one line, joining dependent steps with `&&`: T3 Code shows its "Run in terminal" button only on a closed, one-line block with one of these tags. Code in any other language gets that language's tag.
+
 ## Script speed
 
 Wall-clock time is something the user sits through. Before you run or write a script, build or batch of commands that will take more than about a minute, find the faster route to the same result:
