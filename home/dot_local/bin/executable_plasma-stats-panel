@@ -1,0 +1,56 @@
+#!/bin/sh
+# Adds the RAM, network, CPU and disk widgets (face: local.category) to the end of the Plasma panel.
+# Run it once per machine; it does nothing when the panel already has them.
+set -eu
+qdbus=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus)
+
+script=$(cat <<'JS'
+const BLUE = "61,174,233", ORANGE = "233,120,61";
+const cores = {};
+for (let i = 0; i < CORES; ++i) cores["cpu/cpu" + i + "/usage"] = BLUE;
+const widgets = [
+    {type: "memory", title: "RAM", chart: ["memory/physical/usedPercent"],
+     text: ["memory/physical/usedPercent", "memory/physical/used"],
+     colors: {"memory/physical/usedPercent": BLUE}, labels: {}, percent: true},
+    {type: "net", title: "Sieć", chart: ["network/all/download", "network/all/upload"],
+     colors: {"network/all/download": BLUE, "network/all/upload": ORANGE},
+     labels: {"network/all/download": "↓", "network/all/upload": "↑"}},
+    {type: "cpucore", title: "CPU", chart: ["cpu/cpu.*/usage"],
+     text: ["cpu/all/usage", "cpu/all/averageTemperature"], colors: cores, labels: {}, percent: true},
+    {type: "diskactivity", title: "Dysk", chart: ["disk/all/read", "disk/all/write"],
+     colors: {"disk/all/read": BLUE, "disk/all/write": ORANGE},
+     labels: {"disk/all/read": "↓", "disk/all/write": "↑"}},
+];
+
+function write(widget, group, values) {
+    widget.currentConfigGroup = group;
+    for (const key in values) widget.writeConfig(key, values[key]);
+}
+
+const panel = panels().find(p => p.widgets("org.kde.plasma.systemtray").length > 0);
+const present = panel && panel.widgets().some(w => {
+    w.currentConfigGroup = ["Appearance"];
+    return w.readConfig("chartFace", "") === "local.category";
+});
+if (!panel) {
+    print("No panel with a system tray found.");
+} else if (present) {
+    print("The panel already has the widgets.");
+} else {
+    for (const w of widgets) {
+        const widget = panel.addWidget("org.kde.plasma.systemmonitor." + w.type);
+        write(widget, ["Appearance"], {chartFace: "local.category", title: w.title});
+        write(widget, ["Sensors"], {highPrioritySensorIds: JSON.stringify(w.chart),
+            lowPrioritySensorIds: JSON.stringify(w.text ?? w.chart), totalSensors: "[]"});
+        write(widget, ["SensorColors"], w.colors);
+        write(widget, ["SensorLabels"], w.labels);
+        if (w.percent)
+            write(widget, ["local.category", "General"], {rangeAutoY: false, rangeFromY: 0, rangeToY: 100});
+        print("added " + widget.id + "\n");
+    }
+    print("Restart the panel: systemctl --user restart plasma-plasmashell");
+}
+JS
+)
+"$qdbus" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+    "const CORES = $(nproc --all); $script"

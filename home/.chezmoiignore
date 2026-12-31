@@ -63,3 +63,9 @@
 .zshrc
 .omp/agent/models.yml
 {{ end -}}
+
+{{ if ne .chezmoi.os "linux" -}}
+# KDE Plasma only
+.local/bin/plasma-stats-panel
+.local/share/ksysguard
+{{ end -}}
