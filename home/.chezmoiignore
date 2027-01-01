@@ -34,6 +34,9 @@
 .omp/plugins
 .omp/marketplaces.json
 
+# opencode: service.json holds the local server's password; the rest is plugin runtime state
+.config/opencode/service.json
+.config/opencode/.ponytail-active
 
 # T3 Code: only settings.json is tracked; never state, tokens or machine-specific UI state
 .t3/userdata/secrets
